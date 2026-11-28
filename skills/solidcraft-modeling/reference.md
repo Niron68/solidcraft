@@ -128,6 +128,16 @@ Distances are unsigned. Draw the geometry on the correct side first, and the dim
 
 After `set_parameter L=120` the volume is 35335.2 mm³, and the holes stay in the corners.
 
+## Exporting for 3D printing
+
+A part is often modelled in another orientation than it prints in (a flange standing up, a bracket on its side). Mark each body's print face once, and every printing export lays the body on it, after any design change too:
+
+1. `body.print_face {"body":"Flange","point":[0,0,0]}`: `point` lies on a flat face of a solid body; one face per body, a new mark replaces the last, and leaving out `point` clears it. The mark follows the face when parameters change. A headless session saves it with the design; the app saves it only with its "Keep print faces" preference on (off by default), so after reopening a design check the marks again.
+2. `body.print_faces {}` (or `{"bodies":["Flange"]}`) checks the marks: each body is `set`, `none` or `lost` (the face is gone or no longer flat; `problem` says why), and `all_set: true` means every body checked has one. Run it before every printing export.
+3. `export {"path":"flange.3mf","lay_on_print_faces":true}` (also `.stl`, and an `export` step in a `batch`) writes each marked body turned so its print face points down at Z = 0, its centre of mass over the origin. Each body is laid on its own, so several land on the origin together. The reply's `print_faces` names the bodies laid, and `warnings` names each one with a print face that was written as it lies. Other formats refuse the option.
+
+`file.send_to_slicer` (and `file.save_mesh` with `slicer`) always lays bodies on their print faces. A body without a print face is written as it lies in the design.
+
 ## Reading `measure`
 
 - **Tolerance:** analytic and measured volumes agree to about 0.001-0.01%, so treat a gap that small as a match. Long shallow arcs measure worse, about 0.1% (R 1000 mm over 20 degrees).

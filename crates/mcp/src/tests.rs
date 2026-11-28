@@ -745,6 +745,58 @@ fn export_tool_passes_the_mesh_quality_and_chord() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `lay_on_print_faces` reaches `file.export` from the tool and from a batch step, as the
+/// modelling skill tells agents to print with it (#23642): both dropped it and wrote the body as
+/// it lies in the design.
+#[test]
+fn export_tool_lays_bodies_on_their_print_faces() {
+    let mut s = server();
+    tool(
+        &mut s,
+        "execute",
+        json!({"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5, "corner": [0, 0, 0], "body_name": "Block"}}),
+    );
+    // The end face at x = 20: laid on it, the block stands 20 mm tall.
+    let marked = tool(&mut s, "execute", json!({"command": "body.print_face", "params": {"body": "Block", "point": [20, 5, 2.5]}}));
+    assert!(marked["face"].is_string(), "{marked}");
+    let check = tool(&mut s, "execute", json!({"command": "body.print_faces", "params": {}}));
+    assert_eq!(check["all_set"], true, "{check}");
+    let dir = std::env::temp_dir().join(format!("solidcraft-mcp-print-face-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |name: &str| dir.join(name).to_string_lossy().to_string();
+    // The lowest and highest Z of a binary STL's vertices.
+    let z_range = |name: &str| -> (f32, f32) {
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for tri in bytes[84..].as_chunks::<50>().0 {
+            for v in 0..3 {
+                let at = 12 + v * 12 + 8;
+                let z = f32::from_le_bytes([tri[at], tri[at + 1], tri[at + 2], tri[at + 3]]);
+                (lo, hi) = (lo.min(z), hi.max(z));
+            }
+        }
+        (lo, hi)
+    };
+    let near = |(lo, hi): (f32, f32), top: f32| lo.abs() < 1e-3 && (hi - top).abs() < 1e-3;
+
+    let r = tool(&mut s, "export", json!({"path": at("laid.stl"), "lay_on_print_faces": true}));
+    assert_eq!(r["print_faces"], json!(["Block"]), "{r}");
+    assert!(near(z_range("laid.stl"), 20.0), "{:?}", z_range("laid.stl"));
+    let r = tool(
+        &mut s,
+        "batch",
+        json!({"commands": [{"command": "export", "params": {"path": at("batch.stl"), "lay_on_print_faces": true}}], "verbose": false}),
+    );
+    assert_eq!(r["completed"], 1, "{r}");
+    assert!(near(z_range("batch.stl"), 20.0), "{:?}", z_range("batch.stl"));
+    // Without it, the block is written as it lies.
+    let r = tool(&mut s, "export", json!({"path": at("as-it-lies.stl")}));
+    assert!(r.get("print_faces").is_none(), "{r}");
+    assert!(near(z_range("as-it-lies.stl"), 5.0), "{:?}", z_range("as-it-lies.stl"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `format` accepts every format the extension does: iges, igs and stp were refused (#11806).
 #[test]
 fn export_tool_format_argument_accepts_iges() {

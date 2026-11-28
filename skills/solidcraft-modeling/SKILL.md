@@ -67,6 +67,8 @@ Work the part out as numbers first. Then build it in a few large `batch` calls, 
 ## Finish
 `export {path}` writes `.step` for CAD, `.3mf`/`.stl` for printing, or `.urdf` (an assembly with joints, for robot simulators). `save {path}` writes `.sc` (`.solidcraft` files from earlier releases still open).
 
+For a part that will be 3D printed, don't rely on the modelling orientation: mark the flat face each body prints on with `body.print_face {"body":"Flange","point":[0,0,0]}` (a point on that face), check with `body.print_faces {}` (`all_set: true`, no `lost`), and export with `export {"path":"flange.3mf","lay_on_print_faces":true}` (or send it with `file.send_to_slicer`, which always lays bodies on their print faces). Each body then arrives flat on the bed, and still does after the design changes. The reply's `print_faces` names the bodies laid; `reference.md` has the details.
+
 ## Red flags
 
 | Thought | Do instead |
