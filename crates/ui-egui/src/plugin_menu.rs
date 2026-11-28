@@ -186,6 +186,13 @@ pub(crate) struct Field {
     pub(crate) layout: Layout,
 }
 
+impl Field {
+    /// The `hint` of the dialog hook's standing reply for this field, shown as a line under it.
+    pub(crate) fn hook_hint(&self) -> Option<&str> {
+        self.hook.as_ref()?.get("hint")?.as_str()
+    }
+}
+
 /// How a field sits in the dialog, from the layout annotations of `craft_plugin::layout`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Layout {
@@ -1483,14 +1490,8 @@ fn apply_hook_reply(dialog: &mut EntryDialog, generation: u64, update: solidcraf
     hook.note = update.warning.is_some();
     hook.submitted = Some(generation);
     for (field, input) in fields.iter_mut() {
+        // The patch's hint is drawn under the field (`hook_hint`); the tooltip stays the description.
         field.hook = update.fields.get(&field.key).cloned();
-        field.tip = field
-            .hook
-            .as_ref()
-            .and_then(|f| f.get("hint"))
-            .and_then(Value::as_str)
-            .or_else(|| hook.schema.get("properties")?.get(&field.key)?.get("description")?.as_str())
-            .map(str::to_owned);
         if field.edited {
             continue;
         }
@@ -1544,13 +1545,6 @@ fn poll_hooks(app: &mut SolveApp, ctx: &egui::Context) {
                 {
                     *input = baseline;
                 }
-                field.tip = hook
-                    .schema
-                    .get("properties")
-                    .and_then(|p| p.get(&field.key))
-                    .and_then(|p| p.get("description"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
             }
             refresh_conditions(fields);
             hook.observed = fields.iter().map(|(_, i)| i.clone()).collect();
@@ -3255,6 +3249,11 @@ fn body(
                     field.folder_chosen |= row_edited || *input != before;
                     if matches!(input, Input::Selection(_)) {
                         picks += 1;
+                    }
+                    // Muted text under the row while the hook's reply stands, so it is seen
+                    // without hovering the label (#23623).
+                    if let Some(hint) = field.hook_hint() {
+                        ui_kit::text(ui, hint, ui_kit::Text::Note(&format!("plugin_hook_hint:{}", field.key)));
                     }
                     if let Some(error) = field_errors.get(&field.key) {
                         ui_kit::status_line(ui, error, ui_kit::StatusTone::Error);

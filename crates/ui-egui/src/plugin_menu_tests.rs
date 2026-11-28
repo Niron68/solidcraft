@@ -1507,7 +1507,8 @@ fn dialog_hook_prefilled_values_stay_protected_and_hidden_values_are_validated()
     let (width, value) = fields.iter().find(|(field, _)| field.key == "width").unwrap();
     assert!(!width.visible && width.prefilled && width.edited);
     assert_eq!(*value, Input::Number(42.0), "a hook default must not replace a stored value");
-    assert_eq!(width.tip.as_deref(), Some("Computed width"));
+    assert_eq!(width.hook_hint(), Some("Computed width"));
+    assert_eq!(width.tip, None, "a hook's hint is drawn under the field, not put in the tooltip");
     let (size, value) = fields.iter().find(|(field, _)| field.key == "size").unwrap();
     assert!(!size.enabled);
     assert_eq!(size.available, [1]);
@@ -1521,6 +1522,36 @@ fn dialog_hook_prefilled_values_stay_protected_and_hidden_values_are_validated()
     set_input(dialog.fields.as_mut().unwrap(), "size", Input::Choice(Some(1)));
     checked_prefill(&h.app);
     assert_eq!(h.app.plugin_menu.dialog().unwrap().ready(&h.app).unwrap(), json!({"width":42.0,"size":"large"}));
+}
+
+#[test]
+fn dialog_hook_hint_shows_under_its_field_and_keeps_the_description_as_tooltip() {
+    let mut h = hook_dialog_harness();
+    let dialog = h.app.plugin_menu.dialogs.last_mut().unwrap();
+    let schema = &mut dialog.hook.as_mut().unwrap().schema;
+    schema["properties"]["width"]["description"] = json!("Width of the part");
+    let schema = schema.clone();
+    dialog.fields = form(&schema);
+    h.frame();
+    assert!(crate::scenario::rect_of("dialog:note:plugin_hook_hint:width").is_none(), "no hint before a reply");
+    let dialog = h.app.plugin_menu.dialogs.last_mut().unwrap();
+    let update = solidcraft_engine::plugin::dialog::apply(
+        &schema,
+        &json!({"width":1,"size":"large"}),
+        &Default::default(),
+        Some(r#"{"width":{"hint":"Computed from the selected size"}}"#),
+        false,
+    )
+    .unwrap();
+    let generation = dialog.hook.as_ref().unwrap().generation;
+    assert!(apply_hook_reply(dialog, generation, update));
+    let width = &dialog.fields.as_ref().unwrap().iter().find(|(field, _)| field.key == "width").unwrap().0;
+    assert_eq!(width.hook_hint(), Some("Computed from the selected size"));
+    assert_eq!(width.tip.as_deref(), Some("Width of the part"), "the description stays the tooltip");
+    h.frame();
+    let hint = crate::scenario::rect_of("dialog:note:plugin_hook_hint:width").expect("the hint is drawn without hovering");
+    let label = crate::scenario::rect_of("dialog:label:Width *").expect("field label");
+    assert!(hint.top() >= label.bottom() - 0.5, "the hint sits under its field: {hint:?} {label:?}");
 }
 
 #[test]
@@ -4233,7 +4264,7 @@ fn importer_file_conditions_and_general_patches_share_defaults_without_overwriti
     let fields = dialog.fields.as_ref().unwrap();
     let detail = &fields.iter().find(|(field, _)| field.key == "detail").unwrap().0;
     assert!(!detail.visible && !detail.enabled);
-    assert_eq!(detail.tip.as_deref(), Some("Header detail"));
+    assert_eq!(detail.hook_hint(), Some("Header detail"));
     assert_eq!(params(fields).unwrap()["width"], 24.0);
     assert_eq!(params(fields).unwrap()["part"], "chosen");
     assert!(!dialog.has_hook, "general patches do not resubmit the file-aware schema hook");
