@@ -2134,11 +2134,14 @@ fn refuse_spatial_corner(sk: &Sketch, p: &Value, cmd: &str) -> Result<()> {
     Ok(())
 }
 
-/// Fillets and chamfers refuse a corner on an infinite line (#1359): it has no end there.
+/// Fillets and chamfers refuse a corner on an infinite line (#1359): it has no end there. A
+/// corner given as a point is refused only when an infinite line is one of its sides
+/// ([`corner_sides`]): an infinite construction line merely anchored at the corner of two other
+/// curves is left alone, as when the corner is given as those two curves (#23688).
 fn refuse_infinite_corner(sk: &Sketch, p: &Value, cmd: &str) -> Result<()> {
     let infinite = |c: Option<usize>| c.and_then(|c| sk.curves.get(c)).is_some_and(|c| c.infinite);
     let at_corner = match str_(p, "point").and_then(|r| sk.resolve_point(r)) {
-        Some(q) => sk.curves.iter().any(|c| c.infinite && c.kind.uses(q)),
+        Some(q) => corner_sides(sk, q).into_iter().any(|c| infinite(Some(c))),
         None => ["a", "b"].iter().any(|k| infinite(str_(p, k).and_then(|i| sk.curve_index(i)))),
     };
     if at_corner { Err(bad(cmd, "an infinite line has no corner to round or cut: make it a normal line first")) } else { Ok(()) }
@@ -2384,6 +2387,23 @@ fn not_two_lines(sk: &Sketch, q: usize, cmd: &str) -> crate::EngineError {
     }
 }
 
+/// The curves that are the sides of the corner at point `q`, of any kind: the curves that end
+/// there. An ellipse's construction axis is never a side: it would round a line into the axis. A
+/// construction curve ending there too (a diagonal that centres something, an infinite line
+/// anchored there) is not one of the corner's sides: it keeps its end on the virtual sharp corner
+/// (#1026, #23688). Curves of every kind count here, so a line, a conic and a construction line
+/// make a corner of the line and the conic (#9178).
+fn corner_sides(sk: &Sketch, q: usize) -> Vec<usize> {
+    let at: Vec<usize> = (0..sk.curves.len())
+        .filter(|i| {
+            sk.curves.get(*i).is_some_and(|c| c.kind.ends().is_some_and(|(a, b)| a == q || b == q))
+                && !sk.is_linked_curve(*i)
+                && !sk.is_ellipse_axis(*i)
+        })
+        .collect();
+    if at.len() == 2 { at } else { at.into_iter().filter(|i| sk.curves.get(*i).is_some_and(|c| !c.construction)).collect() }
+}
+
 /// A corner of two lines: (line a, line b, corner point, far end of a, far end of b). A fillet
 /// with an arc, a conic or a control point spline as a side goes on to `round_freeform_corner`
 /// and `round_corner` after this error.
@@ -2394,21 +2414,7 @@ fn corner(sk: &Sketch, p: &Value, cmd: &str) -> Result<(usize, usize, usize, usi
     };
     let (la, lb) = if let Some(r) = str_(p, "point") {
         let q = sk.resolve_point(r).ok_or_else(|| bad(cmd, format!("unknown point `{r}`")))?;
-        // An ellipse's construction axis is never a side: it would round a line into the axis.
-        let at: Vec<usize> = (0..sk.curves.len())
-            .filter(|i| {
-                sk.curves.get(*i).is_some_and(|c| c.kind.ends().is_some_and(|(a, b)| a == q || b == q))
-                    && !sk.is_linked_curve(*i)
-                    && !sk.is_ellipse_axis(*i)
-            })
-            .collect();
-        // A construction curve ending there too (a diagonal that centres something) is not one of
-        // the corner's sides: it keeps its end on the virtual sharp corner (#1026). Curves of
-        // every kind count here, so a line, a conic and a construction line make a corner of the
-        // line and the conic (#9178).
-        let sides: Vec<usize> =
-            if at.len() == 2 { at } else { at.into_iter().filter(|i| sk.curves.get(*i).is_some_and(|c| !c.construction)).collect() };
-        let lines: Vec<usize> = sides.into_iter().filter(|i| ends(*i).is_some()).collect();
+        let lines: Vec<usize> = corner_sides(sk, q).into_iter().filter(|i| ends(*i).is_some()).collect();
         match lines[..] {
             [a, b] => (a, b),
             _ => return Err(not_two_lines(sk, q, cmd)),

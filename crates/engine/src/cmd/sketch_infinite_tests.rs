@@ -556,6 +556,29 @@ fn fillets_and_chamfers_refuse_it_and_mirrors_copy_it() {
 }
 
 #[test]
+fn a_corner_point_it_is_only_anchored_at_is_rounded_and_cut() {
+    // #23688: an infinite line starting at the corner of two normal lines is not a side of that
+    // corner; the point form rounds it as the two-line form does.
+    for (cmd, p) in [
+        ("sketch.fillet", json!({"points": ["l1.start"], "radius": "100"})),
+        ("sketch.fillet", json!({"points": [{"a": "l2", "b": "l3"}], "radius": "100"})),
+        ("sketch.chamfer.equal_distance", json!({"point": "l1.start", "distance": 20})),
+    ] {
+        let mut s = new_sketch();
+        run(&mut s, "sketch.construction_line", json!({"at": [0, 0], "through": [0, 200]}));
+        run(&mut s, "sketch.line", json!({"points": [[200, 200], "l1.start", [300, 0]]}));
+        let curves = sketch(&s).curves.len();
+        run(&mut s, cmd, p.clone());
+        let sk = sketch(&s);
+        assert_eq!(sk.curves.len(), curves + 1, "{cmd} {p}");
+        assert!(curve(&sk, "l1").infinite, "{cmd} {p}");
+        let made = sk.curves.last().unwrap();
+        let want_arc = cmd == "sketch.fillet";
+        assert_eq!(matches!(made.kind, CurveKind::Arc { .. }), want_arc, "{cmd} {p}: {:?}", made.kind);
+    }
+}
+
+#[test]
 fn an_offset_of_it_is_infinite_too() {
     let mut s = new_sketch();
     run(&mut s, "sketch.line", json!({"points": [[0, 0], [10, 0]], "ids": ["inf"]}));
